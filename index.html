@@ -940,6 +940,7 @@ html body #stage{background:radial-gradient(ellipse 55% 45% at 85% 5%,rgba(4,65,
       <p class="sub">الحظ يختار لعبتك… والعجلة تختار هديتك</p>
       <div class="chips" id="homeChips"></div>
       <div class="press">المس الشاشة لتبدأ</div>
+      <ol class="howto"><li><b>1</b>تابع القبعة اللي فيها الهدية</li><li><b>2</b>قول للمقدّم وين الهدية</li><li><b>3</b>إذا ربحت، بتلفّ عجلة الهدايا</li></ol>
     </section>
 
     <section class="scene" id="s-phone" hidden>
@@ -1414,7 +1415,9 @@ function hasContent(k){
   }
   return true;
 }
-function activeGames(){ return Object.keys(GAMES).filter(k=>S.games[k] && hasContent(k)); }
+// big-screen version (the MC runs it from the laptop): Find the Gift only, no mobile number step
+const ONLY_GAMES = ["shell"], ASK_PHONE = false;
+function activeGames(){ return ONLY_GAMES.filter(k=>GAMES[k]); }
 function renderHome(){
   $("#homeChips").innerHTML = activeGames().map(k=>`<span class="chip">${GAMES[k].ar}</span>`).join("");
 }
@@ -1442,7 +1445,8 @@ function positionReel(idxFloat){
 }
 function openReel(){
   if(!activeGames().length){ toast("فعّل لعبة واحدة على الأقل من الإعدادات"); return; }
-  if(!curPhone){ openPhone(); return; }
+  if(!curPhone && ASK_PHONE){ openPhone(); return; }
+  if(activeGames().length===1){ reelChoice = activeGames()[0]; reelDone = true; startGame(reelChoice); return; }
   
   reelDone=false; reelChoice=null;
   $("#reelTitle").textContent="شو رح تكون لعبتك؟";
@@ -2077,7 +2081,7 @@ const GAME_IMPL = {
 
   /* ---------- Find the Gift: follow the hat that hides the gift ---------- */
   shell(){
-    const LV = {easy:{n:3, swaps:5, ms:560}, medium:{n:3, swaps:8, ms:400}, hard:{n:4, swaps:11, ms:290}}[S.level] || {n:3, swaps:8, ms:400};
+    const LV = {easy:{n:3, swaps:7, ms:470}, medium:{n:3, swaps:11, ms:330}, hard:{n:4, swaps:14, ms:260}}[S.level] || {n:3, swaps:11, ms:330};
     const A = GAME_IMPL._art(), ROUNDS = 3, NEED = 2;
     return {
       done:false, round:0, wins:0, results:[], picking:false,
@@ -2757,7 +2761,7 @@ const WHO = [["all","الكل"],["zain","زين 079 بس"],["others","أوران
 const canWinWho = p => { const w = p.who || "all"; if(w==="all" || !curPhone) return true; return w==="zain" ? curPhone.zain : !curPhone.zain; };
 const canWin = p => {
   if(curPhone && curPhone.golden) return true;
-  if(typeof goldenOpen==="function" && goldenOpen()){ const g = goldenPrize(); if(g && g.id===p.id && leftOf(p, totals()) <= 1) return false; }
+  if(ASK_PHONE && typeof goldenOpen==="function" && goldenOpen()){ const g = goldenPrize(); if(g && g.id===p.id && leftOf(p, totals()) <= 1) return false; }
   return canWinWho(p);
 };
 const hasZainOnly = () => S.prizes.some(p=>p.name && p.who==="zain");
@@ -3112,7 +3116,8 @@ let manualIdx = 0;
 function pickGame(i){
   if(!isAdmin) return;
   const list = activeGames(); if(i<0 || i>=list.length || reelSpinning) return;
-  if(!curPhone){ pendingPick = i; if(screen!=="phone") openPhone(); return; }
+  if(!curPhone && ASK_PHONE){ pendingPick = i; if(screen!=="phone") openPhone(); return; }
+  if(list.length===1){ startGame(list[0]); return; }
   
   if(screen!=="reel") openReel();
   spinReel(list[i], true);
@@ -3193,8 +3198,9 @@ function setAdmin(v){ isAdmin = !!v && !playOnly; $("#setBtn").hidden = !isAdmin
 if(location.protocol==="file:") setAdmin(true);   // local test copy
 // standalone web page: open with #admin (PIN asked once per browser). #play still forces player mode.
 const ADMIN_PIN = "2026", ADMIN_OK_KEY = "zain-xmas-admin-ok";
-function adminFromHash(){
-  if(playOnly || isAdmin || !/(^|[#&])admin\b/i.test(location.hash)) return;
+function adminFromHash(){ if(/(^|[#&])admin\b/i.test(location.hash)) askAdmin(); }
+function askAdmin(){
+  if(playOnly || isAdmin) return;
   let ok = false; try{ ok = localStorage.getItem(ADMIN_OK_KEY) === ADMIN_PIN; }catch(e){}
   if(!ok){ const p = prompt("PIN"); if(p === null) return; if(String(p).trim() !== ADMIN_PIN){ alert("PIN غلط"); return; }
     try{ localStorage.setItem(ADMIN_OK_KEY, ADMIN_PIN); }catch(e){} }
@@ -3208,7 +3214,7 @@ let canSave = true;
 function setLiveTag(){ const el = document.getElementById("rwWarn"); if(!el) return; if(!window.claude){ el.hidden = true; return; } const ok = !!dbRef && canSave;
   el.textContent = ok ? "Live" : "Not signed in"; el.classList.toggle("ok", ok); el.hidden = false; }
 setTimeout(setLiveTag, 12000);
-function openSettings(){ if(!isAdmin) return; setTimeout(loadPhoneStats, 0);
+function openSettings(){ if(!isAdmin) askAdmin(); if(!isAdmin) return; setTimeout(loadPhoneStats, 0);
   stopTimer(); stopAudio();
   draft = JSON.parse(JSON.stringify(S));
   renderSettings(); $("#settings").hidden=false;
@@ -3553,7 +3559,7 @@ updateCount(); renderHome(); show("home"); applyColors(); applyDesign();
 })();
 </script>
 
-<style id="bigscreen" media="not all">
+<style id="bigscreen">
 /* audience steps on the home screen */
 .howto{list-style:none;margin:1.2vh 0 0;padding:0;display:flex;gap:1.4vw;flex-wrap:wrap;justify-content:center}
 .howto li{display:flex;align-items:center;gap:.5em;padding:.45em 1em .55em;border-radius:999px;background:rgba(4,65,70,.75);box-shadow:inset 0 0 0 2px #84C6E8,0 0 14px rgba(132,198,232,.45);color:#fff;font-weight:800;font-size:clamp(15px,1.4vw,26px)}
@@ -3563,7 +3569,7 @@ html,body,#stage{touch-action:none}
 </style>
 <script>
 (()=>{
-  return;   /* big-screen (laptop-only) mode switched off: touch works again */
+  /* big-screen (laptop-only) mode: touch is ignored, the MC runs the game from the laptop */
   let lastTouch = 0;
   const block = e => { if(e.cancelable) e.preventDefault(); e.stopImmediatePropagation(); e.stopPropagation(); };
   ["touchstart","touchmove","touchend"].forEach(t=>document.addEventListener(t, e=>{ lastTouch = Date.now(); block(e); }, {capture:true, passive:false}));
